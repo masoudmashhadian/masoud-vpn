@@ -1,7 +1,7 @@
 name: masoud_vpn
-description: "Masoud VPN - Professional MASQUE Config Generator & Manager"
+description: "Masoud VPN - Multi-Source VPN Hub & MASQUE Generator"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.5.0
@@ -13,6 +13,7 @@ dependencies:
   qr_flutter: ^4.1.0
   share_plus: ^10.1.2
   shared_preferences: ^2.3.3
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:

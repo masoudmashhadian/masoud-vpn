@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'models/masque_models.dart';
 import 'services/masque_service.dart';
+import 'services/multi_source_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -76,17 +78,20 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   final MasqueService _service = MasqueService();
+  final MultiSourceService _multiService = MultiSourceService();
   final MasqueSettings _settings = MasqueSettings();
   final TextEditingController _brandController =
       TextEditingController(text: 'masoud');
 
   int _tabIndex = 0;
   bool _loadingKey = false;
+  String? _loadingSourceId;
   MasqueKey? _currentKey;
   List<String> _apiStates = ['idle', 'idle', 'idle', 'idle'];
   String _statusMessage = 'آماده استخراج کلید جدید WARP MASQUE';
   bool _statusIsError = false;
   List<GeneratedConfig> _configs = [];
+  List<FetchedNode> _fetchedNodes = [];
 
   @override
   void initState() {
@@ -232,10 +237,54 @@ class _HomeShellState extends State<HomeShell> {
 
     setState(() {
       _configs = [...generated, ..._configs];
-      _tabIndex = 1;
+      _tabIndex = 2;
     });
     _persistData();
     _showSnack('${generated.length} کانفیگ با نام ${_settings.brandName} ساخته شد!');
+  }
+
+  Future<void> _fetchExternalSource(ExternalSource source) async {
+    setState(() => _loadingSourceId = source.id);
+    try {
+      final nodes = await _multiService.fetchFromSource(
+        source,
+        _brandController.text.trim().isEmpty
+            ? 'masoud'
+            : _brandController.text.trim(),
+      );
+      setState(() {
+        _fetchedNodes = [
+          ...nodes,
+          ..._fetchedNodes.where((n) => n.sourceTitle != source.title),
+        ];
+      });
+      _showSnack('${nodes.length} کانفیگ از ${source.title} استخراج شد');
+    } catch (e) {
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    } finally {
+      if (mounted) setState(() => _loadingSourceId = null);
+    }
+  }
+
+  Future<void> _connectWithVpnClient(String uri, String name) async {
+    await Clipboard.setData(ClipboardData(text: uri));
+    final parsed = Uri.tryParse(uri);
+    if (parsed != null && uri.contains('://')) {
+      try {
+        final ok = await launchUrl(parsed, mode: LaunchMode.externalApplication);
+        if (ok) return;
+      } catch (_) {}
+    }
+    _showSnack('لینک «$name» کپی شد؛ در v2rayNG / MahsaNG / Hiddify ایمپورت و متصل شوید.');
+  }
+
+  Future<void> _openExternalUrl(String url) async {
+    final uri = Uri.parse(url);
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      _showSnack('امکان باز کردن لینک وجود ندارد', isError: true);
+    }
   }
 
   void _copyText(String text, String message) {
@@ -373,6 +422,7 @@ class _HomeShellState extends State<HomeShell> {
         index: _tabIndex,
         children: [
           _buildGeneratorTab(),
+          _buildSourcesTab(),
           _buildConfigsTab(),
           _buildSettingsTab(),
         ],
@@ -385,7 +435,20 @@ class _HomeShellState extends State<HomeShell> {
           const NavigationDestination(
             icon: Icon(Icons.bolt_outlined),
             selectedIcon: Icon(Icons.bolt_rounded),
-            label: 'تولید کانفیگ',
+            label: 'MASQUE',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: _fetchedNodes.isNotEmpty,
+              label: Text('${_fetchedNodes.length}'),
+              child: const Icon(Icons.public_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: _fetchedNodes.isNotEmpty,
+              label: Text('${_fetchedNodes.length}'),
+              child: const Icon(Icons.public_rounded),
+            ),
+            label: 'منابع آماده',
           ),
           NavigationDestination(
             icon: Badge(
@@ -995,6 +1058,248 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildSourcesTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.public_rounded,
+                        color: Color(0xFF00E5FF), size: 22),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'منابع پرسرعت (ضد فیلتر ایران)',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'از هر منبع مستقیم کانفیگ استخراج کنید، با نام ${_settings.brandName} برندینگ کنید و با یک کلیک متصل یا به دیگران ارسال کنید.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
+                ),
+                const SizedBox(height: 12),
+                ...MultiSourceService.sources.map((src) {
+                  final isLoading = _loadingSourceId == src.id;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0E131D),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFF243045)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF6366F1)
+                                    .withValues(alpha: 0.2),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                src.badge,
+                                style: const TextStyle(
+                                  color: Color(0xFF818CF8),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                src.title,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          src.subtitle,
+                          style: TextStyle(
+                              fontSize: 11.5, color: Colors.grey.shade400),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: isLoading
+                                    ? null
+                                    : () => _fetchExternalSource(src),
+                                icon: isLoading
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.download_rounded,
+                                        size: 16),
+                                label: Text(isLoading
+                                    ? 'در حال دریافت...'
+                                    : 'استخراج'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => _openExternalUrl(src.url),
+                              icon: const Icon(Icons.open_in_new_rounded,
+                                  size: 16),
+                              label: const Text('باز کردن'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+        if (_fetchedNodes.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () {
+                    final all = _fetchedNodes.map((n) => n.uri).join('\n');
+                    _copyText(
+                        all, 'همه ${_fetchedNodes.length} کانفیگ کپی شدند');
+                  },
+                  icon: const Icon(Icons.copy_all_rounded, size: 18),
+                  label: Text('کپی همه (${_fetchedNodes.length})'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    final b64 = base64Encode(utf8.encode(
+                        _fetchedNodes.map((n) => n.uri).join('\n')));
+                    Share.share(b64, subject: '${_settings.brandName} Sub');
+                  },
+                  icon: const Icon(Icons.share_rounded, size: 18),
+                  label: const Text('اشتراک Base64'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ..._fetchedNodes.take(40).map((node) => Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF00E5FF)
+                                  .withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: Text(
+                              node.protocol,
+                              style: const TextStyle(
+                                color: Color(0xFF00E5FF),
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              node.name,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 13),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: () =>
+                                  _connectWithVpnClient(node.uri, node.name),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF00E5FF),
+                                foregroundColor: Colors.black,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 8),
+                              ),
+                              icon: const Icon(Icons.power_settings_new_rounded,
+                                  size: 16),
+                              label: const Text('اتصال',
+                                  style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'کیوآرکد',
+                            onPressed: () => _showQrModal(GeneratedConfig(
+                              id: node.name,
+                              name: node.name,
+                              server: node.sourceTitle,
+                              port: 0,
+                              sni: '',
+                              transport: node.protocol,
+                              ipVersion: '',
+                              link: node.uri,
+                              xrayJson: node.uri,
+                            )),
+                            icon: const Icon(Icons.qr_code_rounded, size: 20),
+                          ),
+                          IconButton(
+                            tooltip: 'کپی',
+                            onPressed: () =>
+                                _copyText(node.uri, 'لینک ${node.name} کپی شد'),
+                            icon: const Icon(Icons.copy_rounded, size: 20),
+                          ),
+                          IconButton(
+                            tooltip: 'اشتراک',
+                            onPressed: () =>
+                                Share.share(node.uri, subject: node.name),
+                            icon: const Icon(Icons.share_rounded, size: 20),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              )),
+        ],
       ],
     );
   }

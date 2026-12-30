@@ -42,14 +42,16 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Masoud VPN v1.0.0 (APK)
+          tag_name: v1.1.0
+          name: Masoud VPN v1.1.0 (All-in-One APK)
           body: |
-            نسخه نهایی اپلیکیشن **Masoud VPN** برای اندروید.
-            - استخراج کلید WARP MASQUE از استخر ۴ سرور
-            - برندینگ اختصاصی کانفیگ‌ها با نام دلخواه (`masoud`)
-            - تولید QR Code، کپی تکی/دسته‌جمعی، اشتراک‌گذاری و خروجی Subscription Base64
-            - پشتیبانی از فرمت `masque://` و `Xray JSON`
+            نسخه پیشرفته **Masoud VPN v1.1.0** برای اندروید:
+            - **WARP MASQUE Generator** (استخر ۴ سرور)
+            - **DarkPX Subscription** (استخراج خودکار VLESS / VMess / Trojan / SS)
+            - **SSTP WireConf**
+            - **IPSpeed L2TP/IPSec**
+            - **Tor Bridges** (obfs4 / WebTunnel)
+            - برندینگ اختصاصی کانفیگ‌ها (`masoud`)، تولید QR Code، اشتراک‌گذاری، خروجی Base64 و دکمه **اتصال/ایمپورت یک‌کلیکی** در کلاینت‌های VPN.
           files: build/app/outputs/flutter-apk/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
