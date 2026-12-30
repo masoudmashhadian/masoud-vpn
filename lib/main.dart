@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models/masque_models.dart';
 import 'services/masque_service.dart';
 import 'services/multi_source_service.dart';
+import 'services/update_service.dart';
 import 'services/vpn_engine_service.dart';
 
 void main() {
@@ -80,6 +81,7 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   final MasqueService _service = MasqueService();
   final MultiSourceService _multiService = MultiSourceService();
+  final UpdateService _updateService = UpdateService();
   final MasqueSettings _settings = MasqueSettings();
   final TextEditingController _brandController =
       TextEditingController(text: 'masoud');
@@ -88,6 +90,7 @@ class _HomeShellState extends State<HomeShell> {
 
   int _tabIndex = 0;
   bool _loadingKey = false;
+  bool _checkingUpdate = false;
   String? _loadingSourceId;
   MasqueKey? _currentKey;
   List<String> _apiStates = ['idle', 'idle', 'idle', 'idle'];
@@ -106,6 +109,63 @@ class _HomeShellState extends State<HomeShell> {
     );
     _vpnEngine.init().catchError((_) {});
     _loadSavedData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkForUpdate(silent: true);
+    });
+  }
+
+  Future<void> _checkForUpdate({bool silent = false}) async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final info = await _updateService.checkForUpdate();
+      if (!mounted) return;
+      if (info != null) {
+        showDialog(
+          context: context,
+          builder: (ctx) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: AlertDialog(
+              backgroundColor: const Color(0xFF131924),
+              title: Row(
+                children: [
+                  const Icon(Icons.system_update_rounded,
+                      color: Color(0xFF00E5FF)),
+                  const SizedBox(width: 8),
+                  Text('نسخه جدید ${info.version}'),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Text(info.notes,
+                    style: const TextStyle(height: 1.5, fontSize: 13)),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('بعداً'),
+                ),
+                FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _openExternalUrl(info.downloadUrl);
+                  },
+                  icon: const Icon(Icons.download_rounded, size: 18),
+                  label: const Text('دانلود مستقیم APK'),
+                ),
+              ],
+            ),
+          ),
+        );
+      } else if (!silent) {
+        _showSnack('شما از آخرین نسخه (${UpdateService.currentVersion}) استفاده می‌کنید.');
+      }
+    } catch (_) {
+      if (!silent) {
+        _showSnack('خطا در بررسی بروزرسانی', isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
   }
 
   Future<void> _loadSavedData() async {
