@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'models/masque_models.dart';
 import 'services/masque_service.dart';
 import 'services/multi_source_service.dart';
+import 'services/vpn_engine_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -82,6 +83,8 @@ class _HomeShellState extends State<HomeShell> {
   final MasqueSettings _settings = MasqueSettings();
   final TextEditingController _brandController =
       TextEditingController(text: 'masoud');
+  final TextEditingController _customConfigController = TextEditingController();
+  late final VpnEngineService _vpnEngine;
 
   int _tabIndex = 0;
   bool _loadingKey = false;
@@ -96,6 +99,12 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    _vpnEngine = VpnEngineService(
+      onStatusChanged: (_) {
+        if (mounted) setState(() {});
+      },
+    );
+    _vpnEngine.init().catchError((_) {});
     _loadSavedData();
   }
 
@@ -267,6 +276,17 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _connectWithVpnClient(String uri, String name) async {
+    if (VpnEngineService.supportsBuiltInCore(uri)) {
+      try {
+        await _vpnEngine.connect(uri, remark: name);
+        _showSnack('در حال اتصال به «$name» از داخل خود اپ...');
+        return;
+      } catch (e) {
+        _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+        return;
+      }
+    }
+
     await Clipboard.setData(ClipboardData(text: uri));
     final parsed = Uri.tryParse(uri);
     if (parsed != null && uri.contains('://')) {
@@ -1063,9 +1083,133 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _buildSourcesTab() {
+    final isConnected = _vpnEngine.isConnected;
+    final status = _vpnEngine.currentStatus;
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // Live Built-in Xray VPN Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      isConnected
+                          ? Icons.verified_user_rounded
+                          : Icons.shield_outlined,
+                      color: isConnected
+                          ? Colors.greenAccent
+                          : const Color(0xFF00E5FF),
+                      size: 22,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isConnected
+                            ? 'متصل (${_vpnEngine.activeConfigName ?? "Masoud VPN"})'
+                            : 'اتصال مستقیم VPN (هسته داخلی Xray)',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 15),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: (isConnected ? Colors.green : Colors.grey)
+                            .withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        isConnected ? status.duration : 'قطع',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: isConnected ? Colors.greenAccent : Colors.grey,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (isConnected) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      Text('دانلود: ${status.downloadSpeed} B/s',
+                          style: const TextStyle(fontSize: 12)),
+                      Text('آپلود: ${status.uploadSpeed} B/s',
+                          style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _customConfigController,
+                  textDirection: TextDirection.ltr,
+                  decoration: const InputDecoration(
+                    hintText: 'هر لینک VLESS / VMess / Trojan / SS را پیست کنید...',
+                    prefixIcon: Icon(Icons.link_rounded),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          if (isConnected) {
+                            await _vpnEngine.disconnect();
+                            _showSnack('اتصال VPN قطع شد');
+                          } else {
+                            final raw = _customConfigController.text.trim();
+                            if (raw.isEmpty) {
+                              _showSnack(
+                                  'ابتدا یک لینک کانفیگ وارد یا از پایین انتخاب کنید',
+                                  isError: true);
+                              return;
+                            }
+                            await _connectWithVpnClient(raw, 'Masoud Custom');
+                          }
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: isConnected
+                              ? Colors.redAccent
+                              : const Color(0xFF00E5FF),
+                          foregroundColor:
+                              isConnected ? Colors.white : Colors.black,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                        ),
+                        icon: Icon(isConnected
+                            ? Icons.stop_rounded
+                            : Icons.power_settings_new_rounded),
+                        label: Text(isConnected ? 'قطع اتصال' : 'اتصال مستقیم'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final data = await Clipboard.getData('text/plain');
+                        if (data?.text != null && data!.text!.isNotEmpty) {
+                          _customConfigController.text = data.text!.trim();
+                        }
+                      },
+                      icon: const Icon(Icons.paste_rounded, size: 18),
+                      label: const Text('پیست'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
