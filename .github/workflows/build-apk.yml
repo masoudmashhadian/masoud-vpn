@@ -42,15 +42,15 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.0
-          name: Masoud VPN v2.1.0 (TCP Ping + Real Feeds + LAN Share)
+          tag_name: v3.0.0
+          name: Masoud VPN v3.0.0 (Bridge-Style Modern UI + Full Ping Test)
           body: |
-            نسخه **Masoud VPN v2.1.0**:
-            - **تست پینگ واقعی TCP (`pingNode`)** روی سرورهای `VLESS` / `VMess` / `Trojan` / `Shadowsocks`
-            - **فیدهای واقعی و مستقیم** + پشتیبانی از **ورود دستی هر لینک یا سابسکریپشن دلخواه (مثل AVP VPN / AVO VPN)**
-            - **هسته داخلی Xray (`flutter_v2ray`)** برای اتصال مستقیم از داخل خود اپ
-            - **اشتراک‌گذاری VPN روی هات‌اسپات / وای‌فای (Allow LAN)**
-            - **بروزرسانی خودکار داخل اپ (Auto-Updater)** + برندینگ **`masoud`** + QR Code + Base64.
+            نسخه انقلابی **Masoud VPN v3.0.0** با طراحی فوق‌مدرن (الهام‌گرفته از **Bridge**):
+            - **صفحه اتصال جدید:** دکمه پاور بزرگ و درخشان، آمار زنده دانلود/آپلود/زمان، و دکمه **`+`** برای ورود سریع هر کانفیگ دلخواه.
+            - **نوار ناوبری شناور (Floating Pill Nav Bar)** با تم OLED مشکی و آبی مدرن.
+            - **تست کامل سرعت و پینگ (Full Test Sheet):** نوار پیشرفت زنده + مرتب‌سازی خودکار سریع‌ترین سرورها با اتصال تک‌کلیکی.
+            - **شبکه دوتایی پروتکل‌ها:** `VLESS`، `VMess`، `Trojan`، `Shadowsocks`، `MASQUE/WARP` و `Tor`.
+            - **اشتراک‌گذاری VPN روی هات‌اسپات / وای‌فای (Allow LAN)** + **برندینگ `masoud`** + **QR Code** + **Auto-Updater**.
           files: build/app/outputs/flutter-apk/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

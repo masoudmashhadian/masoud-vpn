@@ -21,10 +21,9 @@ class MasoudVpnApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const bg = Color(0xFF0A0D12);
-    const card = Color(0xFF131924);
-    const accent = Color(0xFF00E5FF);
-    const secondary = Color(0xFF6366F1);
+    const bg = Color(0xFF07090D);
+    const card = Color(0xFF12151C);
+    const primary = Color(0xFF2563EB);
 
     return MaterialApp(
       title: 'Masoud VPN',
@@ -33,8 +32,8 @@ class MasoudVpnApp extends StatelessWidget {
         brightness: Brightness.dark,
         scaffoldBackgroundColor: bg,
         colorScheme: const ColorScheme.dark(
-          primary: accent,
-          secondary: secondary,
+          primary: primary,
+          secondary: Color(0xFF00E5FF),
           surface: card,
         ),
         useMaterial3: true,
@@ -42,24 +41,24 @@ class MasoudVpnApp extends StatelessWidget {
           color: card,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFF1F2A3C)),
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Color(0xFF1F2430)),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: const Color(0xFF0E131D),
+          fillColor: const Color(0xFF0B0E14),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xFF243045)),
+            borderSide: const BorderSide(color: Color(0xFF232936)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xFF243045)),
+            borderSide: const BorderSide(color: Color(0xFF232936)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: accent, width: 1.5),
+            borderSide: const BorderSide(color: primary, width: 1.5),
           ),
         ),
       ),
@@ -79,25 +78,22 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  final MasqueService _service = MasqueService();
+  final MasqueService _masqueService = MasqueService();
   final MultiSourceService _multiService = MultiSourceService();
   final UpdateService _updateService = UpdateService();
   final MasqueSettings _settings = MasqueSettings();
   final TextEditingController _brandController =
       TextEditingController(text: 'masoud');
-  final TextEditingController _customConfigController = TextEditingController();
   late final VpnEngineService _vpnEngine;
 
   int _tabIndex = 0;
-  bool _loadingKey = false;
+  bool _busy = false;
   bool _checkingUpdate = false;
-  String? _loadingSourceId;
   MasqueKey? _currentKey;
-  List<String> _apiStates = ['idle', 'idle', 'idle', 'idle'];
-  String _statusMessage = 'آماده استخراج کلید جدید WARP MASQUE';
-  bool _statusIsError = false;
-  List<GeneratedConfig> _configs = [];
-  List<FetchedNode> _fetchedNodes = [];
+  List<GeneratedConfig> _masqueConfigs = [];
+  List<FetchedNode> _nodes = [];
+  FetchedNode? _selectedNode;
+  String _selectedProtocol = 'ALL';
 
   @override
   void initState() {
@@ -114,6 +110,63 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  Future<void> _loadSavedData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedBrand = prefs.getString('brand_name') ?? 'masoud';
+    final savedNodesRaw = prefs.getString('saved_nodes');
+    final savedConfigsRaw = prefs.getString('saved_configs');
+    final savedKeyRaw = prefs.getString('saved_key');
+    final allowLan = prefs.getBool('allow_lan') ?? false;
+
+    setState(() {
+      _settings.brandName = savedBrand;
+      _brandController.text = savedBrand;
+      _vpnEngine.allowLan = allowLan;
+      if (savedKeyRaw != null) {
+        try {
+          _currentKey = MasqueKey.fromJson(
+            jsonDecode(savedKeyRaw) as Map<String, dynamic>,
+            source: 'ذخیره شده',
+          );
+        } catch (_) {}
+      }
+      if (savedConfigsRaw != null) {
+        try {
+          final list = jsonDecode(savedConfigsRaw) as List<dynamic>;
+          _masqueConfigs = list
+              .map((e) => GeneratedConfig.fromJson(e as Map<String, dynamic>))
+              .toList();
+        } catch (_) {}
+      }
+      if (savedNodesRaw != null) {
+        try {
+          final list = jsonDecode(savedNodesRaw) as List<dynamic>;
+          _nodes = list
+              .map((e) => FetchedNode.fromJson(e as Map<String, dynamic>))
+              .toList();
+          if (_nodes.isNotEmpty) _selectedNode = _nodes.first;
+        } catch (_) {}
+      }
+    });
+  }
+
+  Future<void> _persistData() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('brand_name', _settings.brandName);
+    await prefs.setBool('allow_lan', _vpnEngine.allowLan);
+    await prefs.setString(
+      'saved_nodes',
+      jsonEncode(_nodes.take(120).map((e) => e.toJson()).toList()),
+    );
+    await prefs.setString(
+      'saved_configs',
+      jsonEncode(_masqueConfigs.map((e) => e.toJson()).toList()),
+    );
+    if (_currentKey != null) {
+      await prefs.setString('saved_key', jsonEncode(_currentKey!.toJson()));
+    }
+  }
+
   Future<void> _checkForUpdate({bool silent = false}) async {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
@@ -126,11 +179,11 @@ class _HomeShellState extends State<HomeShell> {
           builder: (ctx) => Directionality(
             textDirection: TextDirection.rtl,
             child: AlertDialog(
-              backgroundColor: const Color(0xFF131924),
+              backgroundColor: const Color(0xFF12151C),
               title: Row(
                 children: [
                   const Icon(Icons.system_update_rounded,
-                      color: Color(0xFF00E5FF)),
+                      color: Color(0xFF2563EB)),
                   const SizedBox(width: 8),
                   Text('نسخه جدید ${info.version}'),
                 ],
@@ -157,209 +210,35 @@ class _HomeShellState extends State<HomeShell> {
           ),
         );
       } else if (!silent) {
-        _showSnack('شما از آخرین نسخه (${UpdateService.currentVersion}) استفاده می‌کنید.');
+        _showSnack(
+            'شما از آخرین نسخه (${UpdateService.currentVersion}) استفاده می‌کنید.');
       }
     } catch (_) {
-      if (!silent) {
-        _showSnack('خطا در بررسی بروزرسانی', isError: true);
-      }
+      if (!silent) _showSnack('خطا در بررسی بروزرسانی', isError: true);
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }
   }
 
-  Future<void> _loadSavedData() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedBrand = prefs.getString('brand_name') ?? 'masoud';
-    final savedConfigsRaw = prefs.getString('saved_configs');
-    final savedKeyRaw = prefs.getString('saved_key');
-
-    setState(() {
-      _settings.brandName = savedBrand;
-      _brandController.text = savedBrand;
-      if (savedKeyRaw != null) {
-        try {
-          _currentKey = MasqueKey.fromJson(
-            jsonDecode(savedKeyRaw) as Map<String, dynamic>,
-            source: 'ذخیره شده',
-          );
-        } catch (_) {}
-      }
-      if (savedConfigsRaw != null) {
-        try {
-          final list = jsonDecode(savedConfigsRaw) as List<dynamic>;
-          _configs = list
-              .map((e) => GeneratedConfig.fromJson(e as Map<String, dynamic>))
-              .toList();
-        } catch (_) {}
-      }
-    });
-  }
-
-  Future<void> _persistData() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('brand_name', _settings.brandName);
-    await prefs.setString(
-      'saved_configs',
-      jsonEncode(_configs.map((e) => e.toJson()).toList()),
-    );
-    if (_currentKey != null) {
-      await prefs.setString('saved_key', jsonEncode(_currentKey!.toJson()));
-    }
-  }
-
-  Future<void> _fetchNewKey() async {
-    setState(() {
-      _loadingKey = true;
-      _apiStates = ['idle', 'idle', 'idle', 'idle'];
-      _statusMessage = 'در حال اتصال به سرورهای استخراج کلید...';
-      _statusIsError = false;
-    });
-
-    try {
-      final key = await _service.generateKey(
-        onApiStatus: (idx, state) {
-          if (!mounted) return;
-          setState(() {
-            _apiStates[idx] = state;
-          });
-        },
-      );
-      setState(() {
-        _currentKey = key;
-        _statusMessage = 'کلید جدید با موفقیت از ${key.sourceApi} دریافت شد!';
-        _statusIsError = false;
-      });
-      await _persistData();
-      _showSnack('کلید WARP MASQUE با موفقیت استخراج شد');
-    } catch (e) {
-      setState(() {
-        _statusMessage = e.toString().replaceFirst('Exception: ', '');
-        _statusIsError = true;
-      });
-      _showSnack(_statusMessage, isError: true);
-    } finally {
-      if (mounted) setState(() => _loadingKey = false);
-    }
-  }
-
-  void _openManualJsonDialog() {
-    final controller = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          backgroundColor: const Color(0xFF131924),
-          title: const Text('ورود دستی کلید JSON'),
-          content: TextField(
-            controller: controller,
-            maxLines: 6,
-            textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(
-              hintText: '{"private_key": "...", "endpoint_pub_key": "...", "ipv4": "..."}',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('انصراف'),
-            ),
-            FilledButton(
-              onPressed: () {
-                try {
-                  final map = jsonDecode(controller.text.trim())
-                      as Map<String, dynamic>;
-                  final key = MasqueKey.fromJson(map, source: 'ورود دستی');
-                  if (!key.isValid) {
-                    throw Exception('فیلدهای کلید ناقص هستند');
-                  }
-                  setState(() {
-                    _currentKey = key;
-                    _statusMessage = 'کلید دستی با موفقیت وارد شد!';
-                    _statusIsError = false;
-                  });
-                  _persistData();
-                  Navigator.pop(ctx);
-                  _showSnack('کلید با موفقیت ثبت شد');
-                } catch (e) {
-                  _showSnack('فرمت JSON نامعتبر است', isError: true);
-                }
-              },
-              child: const Text('ثبت کلید'),
-            ),
-          ],
+  void _showSnack(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Text(msg),
         ),
+        backgroundColor:
+            isError ? const Color(0xFFB91C1C) : const Color(0xFF0F766E),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );
   }
 
-  void _generateConfigs() {
-    if (_currentKey == null || !_currentKey!.isValid) {
-      _showSnack('ابتدا یک کلید WARP MASQUE دریافت کنید', isError: true);
-      return;
-    }
-
-    final brand = _brandController.text.trim();
-    _settings.brandName = brand.isEmpty ? 'masoud' : brand;
-    final generated = _service.generateConfigs(_currentKey!, _settings);
-
-    setState(() {
-      _configs = [...generated, ..._configs];
-      _tabIndex = 2;
-    });
-    _persistData();
-    _showSnack('${generated.length} کانفیگ با نام ${_settings.brandName} ساخته شد!');
-  }
-
-  Future<void> _fetchExternalSource(ExternalSource source) async {
-    setState(() => _loadingSourceId = source.id);
-    try {
-      final nodes = await _multiService.fetchFromSource(
-        source,
-        _brandController.text.trim().isEmpty
-            ? 'masoud'
-            : _brandController.text.trim(),
-      );
-      setState(() {
-        _fetchedNodes = [
-          ...nodes,
-          ..._fetchedNodes.where((n) => n.sourceTitle != source.title),
-        ];
-      });
-      _showSnack('${nodes.length} کانفیگ از ${source.title} استخراج شد');
-    } catch (e) {
-      _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
-    } finally {
-      if (mounted) setState(() => _loadingSourceId = null);
-    }
-  }
-
-  Future<void> _connectWithVpnClient(String uri, String name) async {
-    if (VpnEngineService.supportsBuiltInCore(uri)) {
-      try {
-        await _vpnEngine.connect(uri, remark: name);
-        _showSnack('در حال اتصال به «$name» از داخل خود اپ...');
-        return;
-      } catch (e) {
-        _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
-        return;
-      }
-    }
-
-    await Clipboard.setData(ClipboardData(text: uri));
-    final parsed = Uri.tryParse(uri);
-    if (parsed != null && uri.contains('://')) {
-      try {
-        final ok = await launchUrl(parsed, mode: LaunchMode.externalApplication);
-        if (ok) return;
-      } catch (_) {}
-    }
-    _showSnack('لینک «$name» کپی شد؛ در v2rayNG / MahsaNG / Hiddify ایمپورت و متصل شوید.');
-  }
-
   Future<void> _openExternalUrl(String url) async {
-    final uri = Uri.parse(url);
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (_) {
@@ -372,30 +251,314 @@ class _HomeShellState extends State<HomeShell> {
     _showSnack(message);
   }
 
-  void _showSnack(String text, {bool isError = false}) {
+  Future<void> _smartAutoConnect() async {
+    if (_vpnEngine.isConnected) {
+      await _vpnEngine.disconnect();
+      _showSnack('اتصال VPN قطع شد');
+      return;
+    }
+
+    if (_selectedNode != null &&
+        VpnEngineService.supportsBuiltInCore(_selectedNode!.uri)) {
+      try {
+        await _vpnEngine.connect(_selectedNode!.uri,
+            remark: _selectedNode!.name);
+        _showSnack('در حال اتصال به ${_selectedNode!.name}...');
+        return;
+      } catch (e) {
+        _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+        return;
+      }
+    }
+
+    setState(() => _busy = true);
+    try {
+      final fetched = await _multiService.fetchAllAuto(_settings.brandName);
+      if (fetched.isEmpty) {
+        throw Exception('سروری پیدا نشد');
+      }
+      setState(() {
+        _nodes = fetched;
+        _selectedNode = fetched.first;
+      });
+      await _persistData();
+      await _vpnEngine.connect(fetched.first.uri, remark: fetched.first.name);
+      _showSnack('در حال اتصال هوشمند به ${fetched.first.name}');
+    } catch (e) {
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _connectNextNode() async {
+    if (_nodes.isEmpty) {
+      await _smartAutoConnect();
+      return;
+    }
+    final currentIdx =
+        _selectedNode == null ? -1 : _nodes.indexOf(_selectedNode!);
+    final next = _nodes[(currentIdx + 1) % _nodes.length];
+    setState(() => _selectedNode = next);
+    try {
+      await _vpnEngine.connect(next.uri, remark: next.name);
+      _showSnack('تعویض سرور به ${next.name}');
+    } catch (e) {
+      _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    }
+  }
+
+  Future<void> _openFullTestSheet() async {
+    if (_nodes.isEmpty) {
+      setState(() => _busy = true);
+      try {
+        final fetched = await _multiService.fetchAllAuto(_settings.brandName);
+        setState(() {
+          _nodes = fetched;
+          if (_nodes.isNotEmpty) _selectedNode = _nodes.first;
+        });
+        await _persistData();
+      } catch (e) {
+        _showSnack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Text(text),
+    bool cancelled = false;
+    final sample = _nodes.take(24).toList();
+    final List<FetchedNode> working = [];
+    int doneCount = 0;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0E1117),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          if (doneCount == 0 && !cancelled) {
+            Future.microtask(() async {
+              for (final n in sample) {
+                if (cancelled || !ctx.mounted) break;
+                final ms = await _multiService.pingNode(n);
+                if (cancelled || !ctx.mounted) break;
+                setSheet(() {
+                  doneCount++;
+                  if (ms != null) {
+                    working.add(n);
+                    working.sort(
+                        (a, b) => (a.pingMs ?? 9999).compareTo(b.pingMs ?? 9999));
+                  }
+                });
+              }
+            });
+          }
+
+          final progress =
+              sample.isEmpty ? 0.0 : doneCount / sample.length.toDouble();
+
+          return Directionality(
+            textDirection: TextDirection.rtl,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 42,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade700,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Row(
+                    children: [
+                      Icon(Icons.speed_rounded, color: Color(0xFF2563EB)),
+                      SizedBox(width: 8),
+                      Text(
+                        'تست کامل سرورها',
+                        style: TextStyle(
+                            fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'در حال تست: $doneCount از ${sample.length} انجام شد',
+                    style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
+                  ),
+                  const SizedBox(height: 10),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 6,
+                      backgroundColor: const Color(0xFF1E2430),
+                      color: const Color(0xFF2563EB),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        cancelled = true;
+                        Navigator.pop(ctx);
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('بستن'),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'بهترین راه‌های پیدا شده',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 280),
+                    child: working.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(20),
+                              child: Text(
+                                doneCount < sample.length
+                                    ? 'در حال پیدا کردن سریع‌ترین سرور...'
+                                    : 'سروری پاسخ نداد؛ دوباره تست کنید.',
+                                style: TextStyle(color: Colors.grey.shade400),
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: working.length,
+                            itemBuilder: (_, i) {
+                              final n = working[i];
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: ListTile(
+                                  leading: CircleAvatar(
+                                    backgroundColor: const Color(0xFF1D4ED8)
+                                        .withValues(alpha: 0.2),
+                                    child: Text(
+                                      n.protocol.substring(0, 1),
+                                      style: const TextStyle(
+                                          color: Color(0xFF60A5FA),
+                                          fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                  title: Text(n.name,
+                                      style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold)),
+                                  subtitle: Text(
+                                    '${n.pingMs} میلی‌ثانیه • ${n.protocol}',
+                                    style: const TextStyle(
+                                        color: Colors.greenAccent,
+                                        fontSize: 12),
+                                  ),
+                                  trailing: FilledButton(
+                                    onPressed: () async {
+                                      cancelled = true;
+                                      setState(() => _selectedNode = n);
+                                      Navigator.pop(ctx);
+                                      await _vpnEngine.connect(n.uri,
+                                          remark: n.name);
+                                    },
+                                    child: const Text('اتصال'),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ).whenComplete(() => cancelled = true);
+  }
+
+  void _openImportDialog() {
+    final controller = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          backgroundColor: const Color(0xFF12151C),
+          title: const Text('ورود کانفیگ یا لینک سابسکریپشن'),
+          content: TextField(
+            controller: controller,
+            maxLines: 5,
+            textDirection: TextDirection.ltr,
+            decoration: const InputDecoration(
+              hintText:
+                  'لینک VLESS / VMess / Trojan / SS یا آدرس Subscription (مثل AVP VPN)...',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final raw = controller.text.trim();
+                if (raw.isEmpty) return;
+                Navigator.pop(ctx);
+                setState(() => _busy = true);
+                try {
+                  final imported = raw.startsWith('http://') ||
+                          raw.startsWith('https://')
+                      ? await _multiService.fetchFromUrl(
+                          raw, _settings.brandName,
+                          sourceTitle: 'ورودی دستی')
+                      : _multiService.parseRawText(raw, _settings.brandName,
+                          sourceTitle: 'ورودی دستی');
+                  if (imported.isEmpty) {
+                    throw Exception('کانفیگ معتبری پیدا نشد.');
+                  }
+                  setState(() {
+                    _nodes = [...imported, ..._nodes];
+                    _selectedNode = imported.first;
+                  });
+                  await _persistData();
+                  _showSnack('${imported.length} کانفیگ با موفقیت اضافه شد!');
+                } catch (e) {
+                  _showSnack(e.toString().replaceFirst('Exception: ', ''),
+                      isError: true);
+                } finally {
+                  if (mounted) setState(() => _busy = false);
+                }
+              },
+              child: const Text('افزودن'),
+            ),
+          ],
         ),
-        backgroundColor:
-            isError ? const Color(0xFFB91C1C) : const Color(0xFF0F766E),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
 
-  void _showQrModal(GeneratedConfig cfg) {
-    final data = _settings.clientFormat == 'json' ? cfg.xrayJson : cfg.link;
+  void _showQrModal(String title, String data) {
     showDialog(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: Dialog(
-          backgroundColor: const Color(0xFF131924),
+          backgroundColor: const Color(0xFF12151C),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           child: Padding(
@@ -403,12 +566,9 @@ class _HomeShellState extends State<HomeShell> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  cfg.name,
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold),
-                  textAlign: TextAlign.center,
-                ),
+                Text(title,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 16),
                 Container(
                   padding: const EdgeInsets.all(14),
@@ -417,36 +577,29 @@ class _HomeShellState extends State<HomeShell> {
                     borderRadius: BorderRadius.circular(18),
                   ),
                   child: QrImageView(
-                    data: data.length > 2200 ? cfg.link : data,
+                    data: data,
                     version: QrVersions.auto,
-                    size: 220,
+                    size: 210,
                     backgroundColor: Colors.white,
                   ),
                 ),
                 const SizedBox(height: 14),
-                Text(
-                  'اسکن با v2rayNG / MahsaNG / Hiddify / Happ',
-                  style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
-                ),
-                const SizedBox(height: 16),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
                         onPressed: () {
-                          _copyText(cfg.link, 'لینک کانفیگ کپی شد');
+                          _copyText(data, 'کپی شد');
                           Navigator.pop(ctx);
                         },
                         icon: const Icon(Icons.copy_rounded, size: 18),
-                        label: const Text('کپی لینک'),
+                        label: const Text('کپی'),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: () {
-                          Share.share(cfg.link, subject: cfg.name);
-                        },
+                        onPressed: () => Share.share(data, subject: title),
                         icon: const Icon(Icons.share_rounded, size: 18),
                         label: const Text('اشتراک'),
                       ),
@@ -465,228 +618,213 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0A0D12),
+        backgroundColor: const Color(0xFF07090D),
         elevation: 0,
         title: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF00E5FF), Color(0xFF6366F1)],
-                ),
+                color: const Color(0xFF2563EB),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(Icons.shield_rounded,
-                  color: Colors.black, size: 20),
+              child: const Icon(Icons.bolt_rounded,
+                  color: Colors.white, size: 20),
             ),
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${_settings.brandName.toUpperCase()} VPN',
-                  style: const TextStyle(
-                      fontSize: 17, fontWeight: FontWeight.w800),
-                ),
-                const Text(
-                  'MASQUE Generator & Share Hub',
-                  style: TextStyle(fontSize: 11, color: Colors.grey),
-                ),
-              ],
+            const SizedBox(width: 10),
+            Text(
+              '${_settings.brandName.toUpperCase()} VPN',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
           ],
         ),
-      ),
-      body: IndexedStack(
-        index: _tabIndex,
-        children: [
-          _buildGeneratorTab(),
-          _buildSourcesTab(),
-          _buildConfigsTab(),
-          _buildSettingsTab(),
+        actions: [
+          IconButton(
+            tooltip: 'ورود کانفیگ / لینک ساب',
+            onPressed: _openImportDialog,
+            icon: const Icon(Icons.add_rounded, size: 28),
+          ),
+          const SizedBox(width: 6),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: const Color(0xFF0E131D),
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (i) => setState(() => _tabIndex = i),
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.bolt_outlined),
-            selectedIcon: Icon(Icons.bolt_rounded),
-            label: 'MASQUE',
+      body: Stack(
+        children: [
+          IndexedStack(
+            index: _tabIndex,
+            children: [
+              _buildHomeTab(),
+              _buildFreeSourcesTab(),
+              _buildShareTab(),
+              _buildSettingsTab(),
+            ],
           ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: _fetchedNodes.isNotEmpty,
-              label: Text('${_fetchedNodes.length}'),
-              child: const Icon(Icons.public_outlined),
+          // Floating Pill Bottom Navigation Bar (Bridge-style)
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: 16,
+            child: Container(
+              height: 62,
+              decoration: BoxDecoration(
+                color: const Color(0xFF141820),
+                borderRadius: BorderRadius.circular(32),
+                border: Border.all(color: const Color(0xFF252B38)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _navPillItem(0, Icons.power_settings_new_rounded),
+                  _navPillItem(1, Icons.card_giftcard_rounded),
+                  _navPillItem(2, Icons.qr_code_2_rounded),
+                  _navPillItem(3, Icons.settings_rounded),
+                ],
+              ),
             ),
-            selectedIcon: Badge(
-              isLabelVisible: _fetchedNodes.isNotEmpty,
-              label: Text('${_fetchedNodes.length}'),
-              child: const Icon(Icons.public_rounded),
-            ),
-            label: 'منابع آماده',
-          ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: _configs.isNotEmpty,
-              label: Text('${_configs.length}'),
-              child: const Icon(Icons.qr_code_2_outlined),
-            ),
-            selectedIcon: Badge(
-              isLabelVisible: _configs.isNotEmpty,
-              label: Text('${_configs.length}'),
-              child: const Icon(Icons.qr_code_2_rounded),
-            ),
-            label: 'کانفیگ‌ها',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.tune_outlined),
-            selectedIcon: Icon(Icons.tune_rounded),
-            label: 'تنظیمات',
           ),
         ],
       ),
     );
   }
 
-  Widget _buildGeneratorTab() {
+  Widget _navPillItem(int idx, IconData icon) {
+    final active = _tabIndex == idx;
+    return InkWell(
+      onTap: () => setState(() => _tabIndex = idx),
+      borderRadius: BorderRadius.circular(24),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF1E3A8A) : Colors.transparent,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Icon(
+          icon,
+          color: active ? const Color(0xFF60A5FA) : Colors.grey.shade400,
+          size: 24,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHomeTab() {
+    final connected = _vpnEngine.isConnected;
+    final st = _vpnEngine.currentStatus;
+
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 20, 18, 100),
       children: [
-        // Step 1: API Key Card
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.vpn_key_rounded,
-                        color: Color(0xFF00E5FF), size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      'مرحله ۱: استخراج کلید WARP MASQUE',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-                  ],
+        // Giant circular Power button
+        Center(
+          child: GestureDetector(
+            onTap: _busy ? null : _smartAutoConnect,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 280),
+              width: 170,
+              height: 170,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: connected
+                    ? const Color(0xFF064E3B)
+                    : const Color(0xFF1A1E26),
+                border: Border.all(
+                  color: connected
+                      ? Colors.greenAccent
+                      : const Color(0xFF2D3546),
+                  width: 3,
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: List.generate(4, (i) {
-                    final st = _apiStates[i];
-                    Color border = const Color(0xFF243045);
-                    Color text = Colors.grey;
-                    if (st == 'loading') {
-                      border = Colors.amber;
-                      text = Colors.amber;
-                    } else if (st == 'ok') {
-                      border = Colors.greenAccent;
-                      text = Colors.greenAccent;
-                    } else if (st == 'fail') {
-                      border = Colors.redAccent;
-                      text = Colors.redAccent;
-                    }
-                    return Expanded(
-                      child: Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        padding: const EdgeInsets.symmetric(vertical: 7),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: border),
-                          color: const Color(0xFF0E131D),
-                        ),
-                        child: Text(
-                          'API ${i + 1}',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: text),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  _statusMessage,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: _statusIsError
-                        ? Colors.redAccent
-                        : (_currentKey != null
+                boxShadow: [
+                  BoxShadow(
+                    color: (connected
                             ? Colors.greenAccent
-                            : Colors.grey.shade400),
+                            : const Color(0xFF2563EB))
+                        .withValues(alpha: connected ? 0.35 : 0.12),
+                    blurRadius: 36,
+                    spreadRadius: 4,
                   ),
-                ),
-                if (_currentKey != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E131D),
-                      borderRadius: BorderRadius.circular(10),
+                ],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (_busy)
+                    const CircularProgressIndicator(color: Color(0xFF60A5FA))
+                  else
+                    Icon(
+                      Icons.power_settings_new_rounded,
+                      size: 54,
+                      color: connected ? Colors.greenAccent : Colors.white70,
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('IPv4: ${_currentKey!.ipv4}',
-                            style: const TextStyle(
-                                fontSize: 11, fontFamily: 'monospace'),
-                            textDirection: TextDirection.ltr),
-                        if (_currentKey!.ipv6.isNotEmpty)
-                          Text('IPv6: ${_currentKey!.ipv6}',
-                              style: const TextStyle(
-                                  fontSize: 11, fontFamily: 'monospace'),
-                              textDirection: TextDirection.ltr),
-                      ],
+                  const SizedBox(height: 8),
+                  Text(
+                    _busy
+                        ? 'در حال آماده...'
+                        : (connected ? 'متصل است' : 'اتصال'),
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: connected ? Colors.greenAccent : Colors.white,
                     ),
                   ),
                 ],
-                const SizedBox(height: 14),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 28),
+
+        // Status & Speed Card
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
                 Row(
                   children: [
+                    Icon(
+                      connected
+                          ? Icons.verified_user_rounded
+                          : Icons.shield_outlined,
+                      color: connected ? Colors.greenAccent : Colors.grey,
+                      size: 28,
+                    ),
+                    const SizedBox(width: 12),
                     Expanded(
-                      flex: 2,
-                      child: FilledButton.icon(
-                        onPressed: _loadingKey ? null : _fetchNewKey,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF00E5FF),
-                          foregroundColor: Colors.black,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(13)),
-                        ),
-                        icon: _loadingKey
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                    strokeWidth: 2, color: Colors.black),
-                              )
-                            : const Icon(Icons.auto_awesome_rounded),
-                        label: Text(
-                            _loadingKey ? 'در حال دریافت...' : 'دریافت کلید جدید'),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            connected ? 'متصل و ایمن' : 'وصل نیست',
+                            style: const TextStyle(
+                                fontSize: 17, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            connected
+                                ? (_vpnEngine.activeConfigName ?? 'Masoud VPN')
+                                : 'برای اتصال دکمه بالا را بزنید',
+                            style: TextStyle(
+                                fontSize: 12.5, color: Colors.grey.shade400),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _openManualJsonDialog,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(13)),
-                        ),
-                        child: const Text('ورود دستی'),
-                      ),
-                    ),
+                  ],
+                ),
+                const Divider(height: 28, color: Color(0xFF1F2430)),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _statCol('دانلود', connected ? '${st.downloadSpeed} B/s' : '-'),
+                    _statCol('آپلود', connected ? '${st.uploadSpeed} B/s' : '-'),
+                    _statCol('زمان', connected ? st.duration : '-'),
                   ],
                 ),
               ],
@@ -695,167 +833,34 @@ class _HomeShellState extends State<HomeShell> {
         ),
         const SizedBox(height: 12),
 
-        // Step 2: Settings Card
+        // Active Profile Selector Card
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.settings_suggest_rounded,
-                        color: Color(0xFF6366F1), size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      'مرحله ۲: شخصی‌سازی و برندینگ کانفیگ',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _brandController,
-                  decoration: const InputDecoration(
-                    labelText: 'نام اختصاصی روی کانفیگ‌ها',
-                    prefixIcon: Icon(Icons.badge_outlined),
-                  ),
-                  onChanged: (v) {
-                    setState(() {
-                      _settings.brandName =
-                          v.trim().isEmpty ? 'masoud' : v.trim();
-                    });
-                  },
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _choiceChipButton(
-                        'H2 (TCP + TLS)',
-                        _settings.transport == 'h2',
-                        () => setState(() => _settings.transport = 'h2'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _choiceChipButton(
-                        'H3 (QUIC)',
-                        _settings.transport == 'h3',
-                        () => setState(() => _settings.transport = 'h3'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                DropdownButtonFormField<String>(
-                  initialValue: _settings.endpointMode,
-                  decoration: const InputDecoration(labelText: 'اندپوینت / کشور'),
-                  items: MasqueService.endpointOptions.entries
-                      .map((e) => DropdownMenuItem(
-                            value: e.key,
-                            child: Text(
-                                '${e.value['flag']} ${e.value['label']}'),
-                          ))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _settings.endpointMode = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _settings.portMode,
-                        decoration: const InputDecoration(labelText: 'پورت'),
-                        items: [
-                          const DropdownMenuItem(
-                              value: 'all', child: Text('همه پورت‌ها')),
-                          ...MasqueService.defaultPorts.map((p) =>
-                              DropdownMenuItem(value: '$p', child: Text('$p'))),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _settings.portMode = v);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _settings.sni,
-                        decoration: const InputDecoration(labelText: 'SNI'),
-                        items: MasqueService.sniList
-                            .map((s) => DropdownMenuItem(
-                                  value: s,
-                                  child: Text(s,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 13)),
-                                ))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) setState(() => _settings.sni = v);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const Text('تعداد کانفیگ:',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
-                    Expanded(
-                      child: Slider(
-                        value: _settings.count.toDouble(),
-                        min: 1,
-                        max: 10,
-                        divisions: 9,
-                        label: '${_settings.count}',
-                        onChanged: (v) =>
-                            setState(() => _settings.count = v.round()),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0E131D),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text('${_settings.count}',
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                    ),
-                  ],
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('تغییر تصادفی SNI برای هر نود'),
-                  value: _settings.randomSni,
-                  onChanged: (v) => setState(() => _settings.randomSni = v),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _generateConfigs,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF6366F1),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
-                    ),
-                    icon: const Icon(Icons.rocket_launch_rounded),
-                    label: Text(
-                      'ساخت ${_settings.count} کانفیگ با نام ${_settings.brandName}',
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-              ],
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            leading: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1D4ED8).withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: const Icon(Icons.auto_awesome_rounded,
+                  color: Color(0xFF60A5FA)),
+            ),
+            title: Text(
+              _selectedNode?.name ?? 'اتصال هوشمند خودکار',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              _selectedNode != null
+                  ? '${_selectedNode!.protocol}${_selectedNode!.pingMs != null ? ' • ${_selectedNode!.pingMs}ms' : ''}'
+                  : 'استخراج و انتخاب سریع‌ترین سرور',
+              style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
+            ),
+            trailing: TextButton(
+              onPressed: _connectNextNode,
+              child: const Text('سرور بعدی'),
             ),
           ),
         ),
@@ -863,202 +868,259 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  Widget _choiceChipButton(String label, bool active, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 11),
-        decoration: BoxDecoration(
-          color: active ? const Color(0xFF00E5FF) : const Color(0xFF0E131D),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: active ? const Color(0xFF00E5FF) : const Color(0xFF243045),
-          ),
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 13,
-            color: active ? Colors.black : Colors.grey.shade300,
-          ),
-        ),
-      ),
+  Widget _statCol(String label, String value) {
+    return Column(
+      children: [
+        Text(label,
+            style: TextStyle(color: Colors.grey.shade500, fontSize: 11.5)),
+        const SizedBox(height: 4),
+        Text(value,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+      ],
     );
   }
 
-  Widget _buildConfigsTab() {
-    if (_configs.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.qr_code_2_rounded,
-                size: 72, color: Colors.grey.shade700),
-            const SizedBox(height: 12),
-            const Text('هنوز کانفیگی ساخته نشده است',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            Text('از تب تولید، اولین کانفیگ خود را بسازید',
-                style: TextStyle(color: Colors.grey.shade400)),
-          ],
-        ),
-      );
-    }
+  Widget _buildFreeSourcesTab() {
+    final protocols = [
+      ('VLESS', 'سریع‌ترین', Icons.flash_on_rounded, const Color(0xFF2563EB)),
+      ('VMESS', 'پایدار', Icons.public_rounded, const Color(0xFF7C3AED)),
+      ('TROJAN', 'ضد فیلتر', Icons.security_rounded, const Color(0xFF059669)),
+      ('SS', 'سبک و سریع', Icons.bolt_rounded, const Color(0xFFD97706)),
+      ('MASQUE', 'WARP رایگان', Icons.cloud_rounded, const Color(0xFFEA580C)),
+      ('TOR', 'پل‌های Tor', Icons.shield_moon_rounded, const Color(0xFF9333EA)),
+    ];
 
-    return Column(
+    final filtered = _selectedProtocol == 'ALL'
+        ? _nodes
+        : _nodes.where((n) => n.protocol == _selectedProtocol).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () {
-                    final all = _configs.map((e) => e.link).join('\n');
-                    _copyText(all, 'همه ${_configs.length} کانفیگ کپی شدند');
-                  },
-                  icon: const Icon(Icons.copy_all_rounded, size: 18),
-                  label: const Text('کپی همه'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    final sub = _settings.toSubscriptionBase64(_configs);
-                    Share.share(sub, subject: '${_settings.brandName} Sub');
-                  },
-                  icon: const Icon(Icons.share_rounded, size: 18),
-                  label: const Text('اشتراک Base64'),
-                ),
-              ),
-              IconButton(
-                tooltip: 'پاک کردن همه',
-                onPressed: () {
-                  setState(() => _configs.clear());
-                  _persistData();
-                },
-                icon: const Icon(Icons.delete_outline_rounded,
-                    color: Colors.redAccent),
-              ),
-            ],
+        Card(
+          child: ListTile(
+            onTap: _smartAutoConnect,
+            leading: const Icon(Icons.auto_awesome_rounded,
+                color: Color(0xFF60A5FA)),
+            title: const Text('اتصال خودکار',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text('استخراج خودکار و اتصال به بهترین سرور'),
+            trailing: const Icon(Icons.chevron_left_rounded),
           ),
         ),
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: _configs.length,
-            itemBuilder: (ctx, i) {
-              final cfg = _configs[i];
-              return Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+        const SizedBox(height: 10),
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 2.0,
+          children: protocols.map((p) {
+            final isSel = _selectedProtocol == p.$1;
+            return InkWell(
+              onTap: () {
+                if (p.$1 == 'MASQUE') {
+                  setState(() => _tabIndex = 2);
+                } else if (p.$1 == 'TOR') {
+                  _openExternalUrl('https://seyedng.github.io/TorBridges/');
+                } else {
+                  setState(() => _selectedProtocol = p.$1);
+                }
+              },
+              borderRadius: BorderRadius.circular(18),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF12151C),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: isSel
+                        ? const Color(0xFF2563EB)
+                        : const Color(0xFF1F2430),
+                    width: isSel ? 1.8 : 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 17,
+                      backgroundColor: p.$4.withValues(alpha: 0.2),
+                      child: Icon(p.$3, color: p.$4, size: 19),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(p.$1,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 13)),
+                          Text(p.$2,
+                              style: TextStyle(
+                                  color: Colors.grey.shade400, fontSize: 11)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 12),
+        // Full Test Card (Bridge-style)
+        Card(
+          child: ListTile(
+            onTap: _openFullTestSheet,
+            leading:
+                const Icon(Icons.speed_rounded, color: Color(0xFF60A5FA)),
+            title: const Text('تست کامل',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: const Text(
+                'همه سرورها را تست پینگ می‌گیرد و سریع‌ترین را نشان می‌دهد'),
+            trailing: const Icon(Icons.chevron_left_rounded),
+          ),
+        ),
+        if (filtered.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          ...filtered.take(20).map((n) => Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  title: Text(n.name,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13)),
+                  subtitle: Text(
+                    '${n.protocol}${n.pingMs != null ? ' • ${n.pingMs}ms' : ''}',
+                    style: TextStyle(color: Colors.grey.shade400, fontSize: 11),
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF00E5FF)
-                                  .withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              cfg.transport.toUpperCase(),
-                              style: const TextStyle(
-                                color: Color(0xFF00E5FF),
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              cfg.name,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 14),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close_rounded,
-                                size: 18, color: Colors.grey),
-                            onPressed: () {
-                              setState(() => _configs.removeAt(i));
-                              _persistData();
-                            },
-                          ),
-                        ],
+                      IconButton(
+                        icon: const Icon(Icons.qr_code_rounded, size: 20),
+                        onPressed: () => _showQrModal(n.name, n.uri),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${cfg.server}:${cfg.port}  •  SNI: ${cfg.sni}',
-                        style: TextStyle(
-                            fontSize: 11.5,
-                            color: Colors.grey.shade400,
-                            fontFamily: 'monospace'),
-                        textDirection: TextDirection.ltr,
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _showQrModal(cfg),
-                              icon: const Icon(Icons.qr_code_rounded, size: 18),
-                              label: const Text('کیوآرکد'),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _copyText(
-                                _settings.clientFormat == 'json'
-                                    ? cfg.xrayJson
-                                    : cfg.link,
-                                'کانفیگ ${cfg.name} کپی شد',
-                              ),
-                              icon: const Icon(Icons.copy_rounded, size: 18),
-                              label: const Text('کپی'),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: () => Share.share(
-                                _settings.clientFormat == 'json'
-                                    ? cfg.xrayJson
-                                    : cfg.link,
-                                subject: cfg.name,
-                              ),
-                              icon: const Icon(Icons.share_rounded, size: 18),
-                              label: const Text('اشتراک'),
-                            ),
-                          ),
-                        ],
+                      FilledButton(
+                        onPressed: () async {
+                          setState(() => _selectedNode = n);
+                          try {
+                            await _vpnEngine.connect(n.uri, remark: n.name);
+                            setState(() => _tabIndex = 0);
+                          } catch (e) {
+                            _showSnack(
+                                e.toString().replaceFirst('Exception: ', ''),
+                                isError: true);
+                          }
+                        },
+                        child: const Text('اتصال'),
                       ),
                     ],
                   ),
                 ),
-              );
-            },
+              )),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildShareTab() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('تولید و اشتراک‌گذاری WARP MASQUE',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _brandController,
+                  decoration: const InputDecoration(
+                    labelText: 'نام اختصاصی روی کانفیگ‌ها',
+                    prefixIcon: Icon(Icons.badge_outlined),
+                  ),
+                  onChanged: (v) {
+                    setState(() => _settings.brandName =
+                        v.trim().isEmpty ? 'masoud' : v.trim());
+                  },
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            setState(() => _busy = true);
+                            try {
+                              final key = await _masqueService.generateKey();
+                              final list = _masqueService.generateConfigs(
+                                  key, _settings);
+                              setState(() {
+                                _currentKey = key;
+                                _masqueConfigs = [...list, ..._masqueConfigs];
+                              });
+                              await _persistData();
+                              _showSnack(
+                                  '${list.length} کانفیگ MASQUE با نام ${_settings.brandName} ساخته شد');
+                            } catch (e) {
+                              _showSnack(
+                                  e.toString().replaceFirst('Exception: ', ''),
+                                  isError: true);
+                            } finally {
+                              if (mounted) setState(() => _busy = false);
+                            }
+                          },
+                    icon: const Icon(Icons.auto_awesome_rounded),
+                    label: Text(
+                        _busy ? 'در حال دریافت...' : 'دریافت کلید و ساخت MASQUE'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
+        const SizedBox(height: 12),
+        ..._masqueConfigs.map((c) => Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ListTile(
+                title: Text(c.name,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 13)),
+                subtitle: Text('${c.server}:${c.port}',
+                    style: TextStyle(color: Colors.grey.shade400, fontSize: 11)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.qr_code_rounded),
+                      onPressed: () => _showQrModal(c.name, c.link),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.copy_rounded),
+                      onPressed: () => _copyText(c.link, 'کپی شد'),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.share_rounded),
+                      onPressed: () => Share.share(c.link, subject: c.name),
+                    ),
+                  ],
+                ),
+              ),
+            )),
       ],
     );
   }
 
   Widget _buildSettingsTab() {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
       children: [
         Card(
           child: Padding(
@@ -1069,59 +1131,21 @@ class _HomeShellState extends State<HomeShell> {
                 const Text('تنظیمات پیشرفته',
                     style:
                         TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _settings.clientFormat,
-                  decoration:
-                      const InputDecoration(labelText: 'فرمت پیش‌فرض خروجی'),
-                  items: const [
-                    DropdownMenuItem(
-                        value: 'link',
-                        child: Text('لینک masque:// (پیشنهادی)')),
-                    DropdownMenuItem(
-                        value: 'json', child: Text('فایل JSON (Xray/v2rayNG)')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _settings.clientFormat = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: _settings.dnsPreset,
-                  decoration: const InputDecoration(labelText: 'DNS پیش‌فرض'),
-                  items: MasqueService.dnsOptions.entries
-                      .map((e) =>
-                          DropdownMenuItem(value: e.key, child: Text(e.value)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _settings.dnsPreset = v);
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('شامل آدرس تونل IPv6'),
-                  value: _settings.includeIpv6,
-                  onChanged: (v) => setState(() => _settings.includeIpv6 = v),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('فعال‌سازی Fragment Masking'),
-                  value: _settings.fragmentMasking,
-                  onChanged: (v) =>
-                      setState(() => _settings.fragmentMasking = v),
-                ),
-                const Divider(height: 20),
+                const SizedBox(height: 8),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('اشتراک‌گذاری VPN روی هات‌اسپات / وای‌فای'),
                   subtitle: const Text(
-                    'باز کردن پورت‌های محلی (HTTP: 10809 / SOCKS5: 10808) روی 0.0.0.0 تا دستگاه‌های متصل به هات‌اسپات بدون نصب VPN متصل شوند.',
+                    'باز کردن پورت محلی HTTP: 10809 و SOCKS5: 10808 روی 0.0.0.0',
                     style: TextStyle(fontSize: 11.5),
                   ),
                   value: _vpnEngine.allowLan,
-                  onChanged: (v) => setState(() => _vpnEngine.allowLan = v),
+                  onChanged: (v) {
+                    setState(() => _vpnEngine.allowLan = v);
+                    _persistData();
+                  },
                 ),
-                const SizedBox(height: 8),
+                const Divider(height: 20, color: Color(0xFF1F2430)),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
@@ -1138,396 +1162,6 @@ class _HomeShellState extends State<HomeShell> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('درباره Masoud VPN',
-                    style:
-                        TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                const SizedBox(height: 8),
-                Text(
-                  'این اپلیکیشن کلیدهای WARP MASQUE را مستقیماً از استخر API مربوط به Masque-Generator استخراج می‌کند و کانفیگ‌ها را با نام اختصاصی شما (${_settings.brandName}) تولید و آماده اشتراک‌گذاری با QR Code و لینک Subscription می‌کند.',
-                  style: TextStyle(color: Colors.grey.shade300, height: 1.6),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'کلاینت‌های سازگار: v2rayNG • MahsaNG • Hiddify • Happ • Shadowrocket • V2Box',
-                  style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSourcesTab() {
-    final isConnected = _vpnEngine.isConnected;
-    final status = _vpnEngine.currentStatus;
-
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        // Live Built-in Xray VPN Card
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      isConnected
-                          ? Icons.verified_user_rounded
-                          : Icons.shield_outlined,
-                      color: isConnected
-                          ? Colors.greenAccent
-                          : const Color(0xFF00E5FF),
-                      size: 22,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        isConnected
-                            ? 'متصل (${_vpnEngine.activeConfigName ?? "Masoud VPN"})'
-                            : 'اتصال مستقیم VPN (هسته داخلی Xray)',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: (isConnected ? Colors.green : Colors.grey)
-                            .withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        isConnected ? status.duration : 'قطع',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isConnected ? Colors.greenAccent : Colors.grey,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (isConnected) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      Text('دانلود: ${status.downloadSpeed} B/s',
-                          style: const TextStyle(fontSize: 12)),
-                      Text('آپلود: ${status.uploadSpeed} B/s',
-                          style: const TextStyle(fontSize: 12)),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _customConfigController,
-                  textDirection: TextDirection.ltr,
-                  decoration: const InputDecoration(
-                    hintText: 'هر لینک VLESS / VMess / Trojan / SS را پیست کنید...',
-                    prefixIcon: Icon(Icons.link_rounded),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () async {
-                          if (isConnected) {
-                            await _vpnEngine.disconnect();
-                            _showSnack('اتصال VPN قطع شد');
-                          } else {
-                            final raw = _customConfigController.text.trim();
-                            if (raw.isEmpty) {
-                              _showSnack(
-                                  'ابتدا یک لینک کانفیگ وارد یا از پایین انتخاب کنید',
-                                  isError: true);
-                              return;
-                            }
-                            await _connectWithVpnClient(raw, 'Masoud Custom');
-                          }
-                        },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: isConnected
-                              ? Colors.redAccent
-                              : const Color(0xFF00E5FF),
-                          foregroundColor:
-                              isConnected ? Colors.white : Colors.black,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        icon: Icon(isConnected
-                            ? Icons.stop_rounded
-                            : Icons.power_settings_new_rounded),
-                        label: Text(isConnected ? 'قطع اتصال' : 'اتصال مستقیم'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final data = await Clipboard.getData('text/plain');
-                        if (data?.text != null && data!.text!.isNotEmpty) {
-                          _customConfigController.text = data.text!.trim();
-                        }
-                      },
-                      icon: const Icon(Icons.paste_rounded, size: 18),
-                      label: const Text('پیست'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(
-                  children: [
-                    Icon(Icons.public_rounded,
-                        color: Color(0xFF00E5FF), size: 22),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'منابع پرسرعت (ضد فیلتر ایران)',
-                        style: TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 15),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'از هر منبع مستقیم کانفیگ استخراج کنید، با نام ${_settings.brandName} برندینگ کنید و با یک کلیک متصل یا به دیگران ارسال کنید.',
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-                ),
-                const SizedBox(height: 12),
-                ...MultiSourceService.sources.map((src) {
-                  final isLoading = _loadingSourceId == src.id;
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0E131D),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFF243045)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF6366F1)
-                                    .withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                src.badge,
-                                style: const TextStyle(
-                                  color: Color(0xFF818CF8),
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                src.title,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.bold, fontSize: 14),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          src.subtitle,
-                          style: TextStyle(
-                              fontSize: 11.5, color: Colors.grey.shade400),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                onPressed: isLoading
-                                    ? null
-                                    : () => _fetchExternalSource(src),
-                                icon: isLoading
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2),
-                                      )
-                                    : const Icon(Icons.download_rounded,
-                                        size: 16),
-                                label: Text(isLoading
-                                    ? 'در حال دریافت...'
-                                    : 'استخراج'),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            OutlinedButton.icon(
-                              onPressed: () => _openExternalUrl(src.url),
-                              icon: const Icon(Icons.open_in_new_rounded,
-                                  size: 16),
-                              label: const Text('باز کردن'),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-        ),
-        if (_fetchedNodes.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () {
-                    final all = _fetchedNodes.map((n) => n.uri).join('\n');
-                    _copyText(
-                        all, 'همه ${_fetchedNodes.length} کانفیگ کپی شدند');
-                  },
-                  icon: const Icon(Icons.copy_all_rounded, size: 18),
-                  label: Text('کپی همه (${_fetchedNodes.length})'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    final b64 = base64Encode(utf8.encode(
-                        _fetchedNodes.map((n) => n.uri).join('\n')));
-                    Share.share(b64, subject: '${_settings.brandName} Sub');
-                  },
-                  icon: const Icon(Icons.share_rounded, size: 18),
-                  label: const Text('اشتراک Base64'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ..._fetchedNodes.take(40).map((node) => Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF00E5FF)
-                                  .withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Text(
-                              node.protocol,
-                              style: const TextStyle(
-                                color: Color(0xFF00E5FF),
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              node.name,
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 13),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: () =>
-                                  _connectWithVpnClient(node.uri, node.name),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF00E5FF),
-                                foregroundColor: Colors.black,
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 8),
-                              ),
-                              icon: const Icon(Icons.power_settings_new_rounded,
-                                  size: 16),
-                              label: const Text('اتصال',
-                                  style: TextStyle(fontSize: 12)),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          IconButton(
-                            tooltip: 'کیوآرکد',
-                            onPressed: () => _showQrModal(GeneratedConfig(
-                              id: node.name,
-                              name: node.name,
-                              server: node.sourceTitle,
-                              port: 0,
-                              sni: '',
-                              transport: node.protocol,
-                              ipVersion: '',
-                              link: node.uri,
-                              xrayJson: node.uri,
-                            )),
-                            icon: const Icon(Icons.qr_code_rounded, size: 20),
-                          ),
-                          IconButton(
-                            tooltip: 'کپی',
-                            onPressed: () =>
-                                _copyText(node.uri, 'لینک ${node.name} کپی شد'),
-                            icon: const Icon(Icons.copy_rounded, size: 20),
-                          ),
-                          IconButton(
-                            tooltip: 'اشتراک',
-                            onPressed: () =>
-                                Share.share(node.uri, subject: node.name),
-                            icon: const Icon(Icons.share_rounded, size: 20),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              )),
-        ],
       ],
     );
   }

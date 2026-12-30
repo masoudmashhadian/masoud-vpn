@@ -1,7 +1,7 @@
 name: masoud_vpn
 description: "Masoud VPN - Built-in Xray Core, Multi-Source Hub & MASQUE Generator"
 publish_to: 'none'
-version: 2.1.0+7
+version: 3.0.0+8
 
 environment:
   sdk: ^3.5.0
