@@ -143,6 +143,19 @@ class MultiSourceService {
     return all;
   }
 
+  /// Fetches configs from an ExternalSource descriptor.
+  Future<List<FetchedNode>> fetchFromSource(
+    ExternalSource source,
+    String brandName,
+  ) {
+    return fetchFromUrl(
+      source.url,
+      brandName,
+      sourceTitle: source.title,
+      limit: 40,
+    );
+  }
+
   /// Fetches configs from any custom subscription URL or raw text.
   Future<List<FetchedNode>> fetchFromUrl(
     String url,

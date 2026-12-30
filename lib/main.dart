@@ -1110,6 +1110,30 @@ class _HomeShellState extends State<HomeShell> {
                   onChanged: (v) =>
                       setState(() => _settings.fragmentMasking = v),
                 ),
+                const Divider(height: 20),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('اشتراک‌گذاری VPN روی هات‌اسپات / وای‌فای'),
+                  subtitle: const Text(
+                    'باز کردن پورت‌های محلی (HTTP: 10809 / SOCKS5: 10808) روی 0.0.0.0 تا دستگاه‌های متصل به هات‌اسپات بدون نصب VPN متصل شوند.',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  value: _vpnEngine.allowLan,
+                  onChanged: (v) => setState(() => _vpnEngine.allowLan = v),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _checkingUpdate
+                        ? null
+                        : () => _checkForUpdate(silent: false),
+                    icon: const Icon(Icons.system_update_rounded, size: 18),
+                    label: Text(_checkingUpdate
+                        ? 'در حال بررسی...'
+                        : 'بررسی بروزرسانی (نسخه ${UpdateService.currentVersion})'),
+                  ),
+                ),
               ],
             ),
           ),

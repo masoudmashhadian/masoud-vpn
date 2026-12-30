@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_v2ray/flutter_v2ray.dart';
 
 class VpnEngineService {
@@ -5,6 +6,7 @@ class VpnEngineService {
   V2RayStatus currentStatus = V2RayStatus();
   String? activeConfigName;
   bool initialized = false;
+  bool allowLan = false;
 
   void Function(V2RayStatus status)? onStatusChanged;
 
@@ -37,7 +39,11 @@ class VpnEngineService {
         lower.startsWith('ss://');
   }
 
-  Future<void> connect(String shareLink, {String remark = 'Masoud VPN'}) async {
+  Future<void> connect(
+    String shareLink, {
+    String remark = 'Masoud VPN',
+    bool? shareOverLan,
+  }) async {
     await init();
     final link = shareLink.trim();
     if (!supportsBuiltInCore(link)) {
@@ -50,8 +56,14 @@ class VpnEngineService {
       throw Exception('مجوز اتصال VPN توسط سیستم رد شد.');
     }
 
+    final useLan = shareOverLan ?? allowLan;
     final parsed = FlutterV2ray.parseFromURL(link);
-    final configJson = parsed.getFullConfiguration();
+    var configJson = parsed.getFullConfiguration();
+
+    if (useLan) {
+      configJson = _enableLanSharing(configJson);
+    }
+
     activeConfigName = parsed.remark.isNotEmpty ? parsed.remark : remark;
 
     await _v2ray.startV2Ray(
@@ -61,6 +73,27 @@ class VpnEngineService {
       bypassSubnets: null,
       proxyOnly: false,
     );
+  }
+
+  /// Rewrites Xray inbound listeners to 0.0.0.0 so devices on Wi-Fi/Hotspot can connect.
+  String _enableLanSharing(String rawJson) {
+    try {
+      final map = jsonDecode(rawJson) as Map<String, dynamic>;
+      final inbounds = map['inbounds'];
+      if (inbounds is List) {
+        for (final item in inbounds) {
+          if (item is Map<String, dynamic>) {
+            final proto = (item['protocol'] ?? '').toString().toLowerCase();
+            if (proto == 'socks' || proto == 'http' || proto == 'mixed') {
+              item['listen'] = '0.0.0.0';
+            }
+          }
+        }
+      }
+      return jsonEncode(map);
+    } catch (_) {
+      return rawJson;
+    }
   }
 
   Future<void> disconnect() async {
