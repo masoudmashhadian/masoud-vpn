@@ -7,6 +7,7 @@ class ExternalSource {
   final String subtitle;
   final String url;
   final String badge;
+  final bool isWebPortal;
 
   const ExternalSource({
     required this.id,
@@ -14,6 +15,7 @@ class ExternalSource {
     required this.subtitle,
     required this.url,
     required this.badge,
+    this.isWebPortal = false,
   });
 }
 
@@ -29,30 +31,84 @@ class FetchedNode {
     required this.sourceTitle,
     required this.protocol,
   });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'uri': uri,
+        'sourceTitle': sourceTitle,
+        'protocol': protocol,
+      };
+
+  factory FetchedNode.fromJson(Map<String, dynamic> json) => FetchedNode(
+        name: (json['name'] ?? '').toString(),
+        uri: (json['uri'] ?? '').toString(),
+        sourceTitle: (json['sourceTitle'] ?? '').toString(),
+        protocol: (json['protocol'] ?? '').toString(),
+      );
 }
 
 class MultiSourceService {
+  /// Direct raw subscription feeds that return real VLESS/VMess/Trojan/SS configs.
+  static const List<ExternalSource> autoSubSources = [
+    ExternalSource(
+      id: 'barry_all',
+      title: 'Barry-Far All Configs',
+      subtitle: 'فید مستقیم و به‌روز VLESS / VMess / Trojan / SS',
+      url:
+          'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/vless.txt',
+      badge: 'VLESS',
+    ),
+    ExternalSource(
+      id: 'barry_vmess',
+      title: 'Barry-Far VMess',
+      subtitle: 'کانفیگ‌های مستقیم VMess',
+      url:
+          'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/vmess.txt',
+      badge: 'VMESS',
+    ),
+    ExternalSource(
+      id: 'barry_trojan',
+      title: 'Barry-Far Trojan',
+      subtitle: 'کانفیگ‌های مستقیم Trojan',
+      url:
+          'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/trojan.txt',
+      badge: 'TROJAN',
+    ),
+    ExternalSource(
+      id: 'barry_ss',
+      title: 'Barry-Far Shadowsocks',
+      subtitle: 'کانفیگ‌های مستقیم Shadowsocks',
+      url:
+          'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/ss.txt',
+      badge: 'SS',
+    ),
+  ];
+
+  /// User-requested web portals (HTML pages opened directly inside browser/webview).
   static const List<ExternalSource> sources = [
     ExternalSource(
       id: 'darkpx',
-      title: 'DarkPX Sub',
-      subtitle: 'استخراج مستقیم VLESS / VMess / Trojan / SS',
+      title: 'DarkPX Sub Patchbay',
+      subtitle: 'پنل وب اشتراک‌های DarkPX',
       url: 'https://sub.darkpx.workers.dev/',
-      badge: 'SUB',
+      badge: 'WEB',
+      isWebPortal: true,
     ),
     ExternalSource(
       id: 'sstp',
       title: 'SSTP WireConf',
-      subtitle: 'سرورهای پرسرعت SSTP و کانفیگ‌های آماده',
+      subtitle: 'پنل سرورهای SSTP VpnGate',
       url: 'https://sstp.wireconf.workers.dev/',
       badge: 'SSTP',
+      isWebPortal: true,
     ),
     ExternalSource(
       id: 'l2tp',
       title: 'IPSpeed L2TP/IPSec',
-      subtitle: 'لیست سرورهای رایگان L2TP / IPSec',
+      subtitle: 'لیست وب سرورهای L2TP / IPSec',
       url: 'https://ipspeed.info/free-l2tpipsec.php',
       badge: 'L2TP',
+      isWebPortal: true,
     ),
     ExternalSource(
       id: 'tor',
@@ -60,32 +116,68 @@ class MultiSourceService {
       subtitle: 'پل‌های ضد فیلتر obfs4 و WebTunnel',
       url: 'https://seyedng.github.io/TorBridges/',
       badge: 'TOR',
+      isWebPortal: true,
     ),
   ];
 
-  /// Fetches configs from a URL, decodes Base64 if needed, and rebrands them.
-  Future<List<FetchedNode>> fetchFromSource(
-    ExternalSource source,
-    String brandName,
-  ) async {
-    final brand = brandName.trim().isEmpty ? 'masoud' : brandName.trim();
+  /// Fetches ALL raw subscription feeds automatically and categorizes them by protocol.
+  Future<List<FetchedNode>> fetchAllAuto(String brandName) async {
+    final List<FetchedNode> all = [];
+    for (final src in autoSubSources) {
+      try {
+        final items = await fetchFromUrl(
+          src.url,
+          brandName,
+          sourceTitle: src.title,
+          limit: 20,
+        );
+        all.addAll(items);
+      } catch (_) {
+        // Skip unreachable feed and continue
+      }
+    }
+    if (all.isEmpty) {
+      throw Exception(
+          'دریافت خودکار انجام نشد؛ لطفاً اتصال اینترنت را بررسی کنید یا از بخش «ورود لینک/ساب» استفاده نمایید.');
+    }
+    return all;
+  }
+
+  /// Fetches configs from any custom subscription URL or raw text.
+  Future<List<FetchedNode>> fetchFromUrl(
+    String url,
+    String brandName, {
+    String sourceTitle = 'Custom Sub',
+    int limit = 40,
+  }) async {
     final response = await http
         .get(
-          Uri.parse(source.url),
-          headers: {'User-Agent': 'MasoudVPN/1.1'},
+          Uri.parse(url.trim()),
+          headers: {'User-Agent': 'MasoudVPN/2.0'},
         )
-        .timeout(const Duration(seconds: 15));
+        .timeout(const Duration(seconds: 12));
 
     if (response.statusCode != 200) {
-      throw Exception('خطای HTTP ${response.statusCode} از ${source.title}');
+      throw Exception('خطای HTTP ${response.statusCode}');
     }
+    return parseRawText(
+      response.body,
+      brandName,
+      sourceTitle: sourceTitle,
+      limit: limit,
+    );
+  }
 
-    String body = response.body.trim();
-    if (body.isEmpty) {
-      throw Exception('پاسخ خالی از ${source.title}');
-    }
+  List<FetchedNode> parseRawText(
+    String rawBody,
+    String brandName, {
+    String sourceTitle = 'Manual',
+    int limit = 50,
+  }) {
+    final brand = brandName.trim().isEmpty ? 'masoud' : brandName.trim();
+    String body = rawBody.trim();
+    if (body.isEmpty) return [];
 
-    // Try Base64 decoding for subscription endpoints
     final maybeDecoded = _tryBase64Decode(body);
     if (maybeDecoded != null &&
         (maybeDecoded.contains('://') || maybeDecoded.contains('obfs4'))) {
@@ -111,50 +203,17 @@ class MultiSourceService {
           line.startsWith('masque://') ||
           line.startsWith('wireguard://')) {
         final proto = line.split('://').first.toUpperCase();
-        final branded = _rebrandUri(line, '$brand ${source.badge} #$idx');
+        final branded = _rebrandUri(line, '$brand $proto #$idx');
         nodes.add(FetchedNode(
           name: '$brand $proto #$idx',
           uri: branded,
-          sourceTitle: source.title,
+          sourceTitle: sourceTitle,
           protocol: proto,
         ));
         idx++;
-        if (nodes.length >= 60) break;
-      } else if (line.startsWith('obfs4 ') ||
-          line.startsWith('webtunnel ') ||
-          line.startsWith('snowflake ')) {
-        final proto = line.split(' ').first.toUpperCase();
-        nodes.add(FetchedNode(
-          name: '$brand TOR $proto #$idx',
-          uri: line,
-          sourceTitle: source.title,
-          protocol: 'TOR-$proto',
-        ));
-        idx++;
-        if (nodes.length >= 40) break;
+        if (nodes.length >= limit) break;
       }
     }
-
-    // Fallback: if HTML page (like L2TP table or SSTP page), extract any IPs or raw snippet
-    if (nodes.isEmpty) {
-      final ipMatches = RegExp(
-              r'\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b')
-          .allMatches(body)
-          .map((m) => m.group(0)!)
-          .toSet()
-          .take(25)
-          .toList();
-
-      for (final ip in ipMatches) {
-        nodes.add(FetchedNode(
-          name: '$brand ${source.badge} $ip',
-          uri: ip,
-          sourceTitle: source.title,
-          protocol: source.badge,
-        ));
-      }
-    }
-
     return nodes;
   }
 

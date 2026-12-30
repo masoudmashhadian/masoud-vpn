@@ -16,7 +16,7 @@ class UpdateInfo {
 }
 
 class UpdateService {
-  static const String currentVersion = '1.3.0';
+  static const String currentVersion = '2.0.0';
   static const String _latestReleaseApi =
       'https://api.github.com/repos/masoudmashhadian/masoud-vpn/releases/latest';
 
