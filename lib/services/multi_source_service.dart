@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 
 class ExternalSource {
@@ -24,12 +25,14 @@ class FetchedNode {
   final String uri;
   final String sourceTitle;
   final String protocol;
+  int? pingMs;
 
   FetchedNode({
     required this.name,
     required this.uri,
     required this.sourceTitle,
     required this.protocol,
+    this.pingMs,
   });
 
   Map<String, dynamic> toJson() => {
@@ -228,6 +231,41 @@ class MultiSourceService {
       }
     }
     return nodes;
+  }
+
+  /// Measures real TCP handshake latency (ms) to a node's host:port.
+  Future<int?> pingNode(FetchedNode node) async {
+    try {
+      String? host;
+      int? port;
+      if (node.uri.startsWith('vmess://')) {
+        final raw = node.uri.substring('vmess://'.length);
+        final decoded = utf8.decode(base64Decode(base64.normalize(raw)));
+        final map = jsonDecode(decoded) as Map<String, dynamic>;
+        host = map['add']?.toString();
+        port = int.tryParse(map['port']?.toString() ?? '');
+      } else {
+        final u = Uri.tryParse(node.uri);
+        if (u != null && u.host.isNotEmpty) {
+          host = u.host;
+          port = u.hasPort ? u.port : 443;
+        }
+      }
+      if (host == null || port == null || host.isEmpty) return null;
+      final sw = Stopwatch()..start();
+      final socket = await Socket.connect(
+        host,
+        port,
+        timeout: const Duration(milliseconds: 1800),
+      );
+      sw.stop();
+      socket.destroy();
+      node.pingMs = sw.elapsedMilliseconds;
+      return node.pingMs;
+    } catch (_) {
+      node.pingMs = null;
+      return null;
+    }
   }
 
   String _rebrandUri(String uri, String newLabel) {

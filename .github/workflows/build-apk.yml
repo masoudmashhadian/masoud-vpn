@@ -42,14 +42,15 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.1
-          name: Masoud VPN v2.0.1 (Hotspot VPN Sharing + Fixed Build)
+          tag_name: v2.1.0
+          name: Masoud VPN v2.1.0 (TCP Ping + Real Feeds + LAN Share)
           body: |
-            نسخه **Masoud VPN v2.0.1**:
-            - **رفع خطای بیلد `v2.0.0`** (اکنون APK بدون خطا ساخته و منتشر می‌شود).
-            - **اشتراک‌گذاری VPN روی هات‌اسپات / وای‌فای (Allow LAN):** پورت‌های `HTTP: 10809` و `SOCKS5: 10808` روی `0.0.0.0` تا دیگران بدون نصب VPN از اینترنت شما استفاده کنند.
-            - **فیدهای واقعی و به‌روز** `VLESS` / `VMess` / `Trojan` / `Shadowsocks` + **WARP MASQUE** + پنل‌های وب.
-            - **هسته داخلی Xray** (`flutter_v2ray`)، **برندینگ `masoud`**، QR Code، کپی و **بروزرسانی خودکار داخل اپ**.
+            نسخه **Masoud VPN v2.1.0**:
+            - **تست پینگ واقعی TCP (`pingNode`)** روی سرورهای `VLESS` / `VMess` / `Trojan` / `Shadowsocks`
+            - **فیدهای واقعی و مستقیم** + پشتیبانی از **ورود دستی هر لینک یا سابسکریپشن دلخواه (مثل AVP VPN / AVO VPN)**
+            - **هسته داخلی Xray (`flutter_v2ray`)** برای اتصال مستقیم از داخل خود اپ
+            - **اشتراک‌گذاری VPN روی هات‌اسپات / وای‌فای (Allow LAN)**
+            - **بروزرسانی خودکار داخل اپ (Auto-Updater)** + برندینگ **`masoud`** + QR Code + Base64.
           files: build/app/outputs/flutter-apk/app-release.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
